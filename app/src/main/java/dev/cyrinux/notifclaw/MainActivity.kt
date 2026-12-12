@@ -1,10 +1,10 @@
 package dev.cyrinux.notifclaw
 
+import android.Manifest
 import android.app.Activity
-import android.app.NotificationManager
-import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.Editable
@@ -45,11 +45,20 @@ class MainActivity : Activity() {
         setContentView(buildUi())
         fill(store.config())
         loadApps()
+        Watchdog.schedule(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+        }
     }
 
     override fun onResume() {
         super.onResume()
         refreshStatus()
+        // A fresh process may get bound a moment after launch; if not, ask and look again.
+        if (Watchdog.health(this).needsRebind) {
+            Watchdog.requestRebind(this)
+            access.postDelayed({ refreshStatus() }, RECHECK_MS)
+        }
     }
 
     override fun onPause() {
@@ -65,6 +74,7 @@ class MainActivity : Activity() {
         root.addView(button("Notification access…") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         })
+        root.addView(button("Autostart…") { openAutostart() })
         enabled = Switch(this).apply { text = "Forward notifications"; setTextColor(fg) }.also(root::addView)
         url = field("ZeroClaw URL (https://zeroclaw.example)", InputType.TYPE_TEXT_VARIATION_URI).also(root::addView)
         token = field("Bearer token", InputType.TYPE_TEXT_VARIATION_PASSWORD).also(root::addView)
@@ -140,12 +150,23 @@ class MainActivity : Activity() {
     }
 
     private fun refreshStatus() {
-        val granted = getSystemService(NotificationManager::class.java)
-            .isNotificationListenerAccessGranted(ComponentName(this, NotifListener::class.java))
-        access.text = if (granted) "✓ Notification access granted"
-        else "✗ Notification access missing. If it is greyed out: App info → ⋮ → Allow restricted settings."
-        access.setTextColor(if (granted) fg else Color.parseColor("#E5533D"))
+        val (msg, ok) = when (Watchdog.health(this)) {
+            Health.OK -> "✓ Listening for notifications" to true
+            Health.NO_ACCESS ->
+                "✗ Notification access missing. If it is greyed out: App info → ⋮ → Allow restricted settings." to false
+            Health.UNBOUND ->
+                "✗ Access granted but Android has not started the listener. Turn on Autostart for NotifClaw." to false
+        }
+        access.text = msg
+        access.setTextColor(if (ok) fg else Color.parseColor("#E5533D"))
         status.text = store.lastStatus().ifBlank { "Nothing sent yet." }
+    }
+
+    private fun openAutostart() {
+        val opened = Watchdog.autostartIntents(this).any { intent ->
+            runCatching { startActivity(intent) }.isSuccess
+        }
+        if (!opened) status.text = "Could not open the Autostart settings; use App info → Autostart."
     }
 
     private fun loadApps() {
@@ -207,6 +228,10 @@ class MainActivity : Activity() {
         setHintTextColor(muted)
         setTextColor(fg)
         inputType = if (type == InputType.TYPE_CLASS_TEXT) type else InputType.TYPE_CLASS_TEXT or type
+    }
+
+    private companion object {
+        const val RECHECK_MS = 2_000L
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()

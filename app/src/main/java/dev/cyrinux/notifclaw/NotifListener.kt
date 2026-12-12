@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.util.Log
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -20,9 +21,18 @@ class NotifListener : NotificationListenerService() {
         store = Store(this)
     }
 
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        connected = true
+        Log.i(TAG, "listener connected")
+        Watchdog.clearWarning(this)
+    }
+
     // Android (and HyperOS's battery manager) can unbind the listener; ask to be bound again.
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
+        connected = false
+        Log.w(TAG, "listener disconnected, requesting rebind")
         requestRebind(ComponentName(this, NotifListener::class.java))
     }
 
@@ -52,6 +62,14 @@ class NotifListener : NotificationListenerService() {
             ongoing = sbn.isOngoing,
             groupSummary = sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0,
         )
+    }
+
+    companion object {
+        private const val TAG = "NotifClaw"
+
+        /** Process-wide: true only while Android has this listener bound. */
+        @Volatile var connected: Boolean = false
+            private set
     }
 
     private fun labelOf(pkg: String): String = try {

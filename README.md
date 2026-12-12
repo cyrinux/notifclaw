@@ -35,9 +35,20 @@ The instruction is editable in the app. Any endpoint that accepts this shape wor
 Android starts the listener on its own, but some vendors kill background apps aggressively. On Xiaomi/HyperOS, OnePlus, Samsung and similar:
 
 - exempt NotifClaw from battery optimisation (Settings → Apps → NotifClaw → Battery → No restrictions), and
-- on Xiaomi, turn on **Autostart** for it.
+- on Xiaomi, turn on **Autostart** for it (the app has an **Autostart…** button).
 
-Over adb: `adb shell dumpsys deviceidle whitelist +dev.cyrinux.notifclaw`.
+Without Autostart, HyperOS refuses to bind the listener (`AutoStartManagerService: Reject service … NotifListener` in logcat): access shows as granted but nothing is forwarded. The app's status line says "Access granted but Android has not started the listener" in that case, and a background check every 15 minutes asks Android to rebind and posts a warning notification if it still is not running.
+
+Over adb:
+
+```sh
+adb shell dumpsys deviceidle whitelist +dev.cyrinux.notifclaw
+adb shell appops set dev.cyrinux.notifclaw 10008 allow   # HyperOS/MIUI Autostart
+# Is the listener actually bound? (should print 1)
+adb shell dumpsys notification | sed -n '/Live notification listeners/,/Snoozed/p' | grep -c notifclaw
+```
+
+Each delivery is logged under the `NotifClaw` tag (`delivered to …: HTTP 200` or `gave up on …`).
 
 ### Token
 

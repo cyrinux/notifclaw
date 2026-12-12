@@ -11,8 +11,8 @@ android {
         applicationId = "dev.cyrinux.notifclaw"
         minSdk = 29
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.1.2"
+        versionCode = 4
+        versionName = "0.1.3"
     }
 
     // Release signing from the environment; otherwise the debug key, so it installs as-is.

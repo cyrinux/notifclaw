@@ -35,6 +35,8 @@ object Forwarder {
             if (code != null && code < 500 && code != 429) break
             Log.w(TAG, "attempt ${attempt + 1} to $sessionId failed: $outcome")
         }
+        if (outcome.startsWith("HTTP 2")) Log.i(TAG, "delivered to $sessionId: $outcome")
+        else Log.w(TAG, "gave up on $sessionId: $outcome")
         store.setLastStatus("${now()} · $sessionId · $outcome")
     }
 
