@@ -11,8 +11,8 @@ android {
         applicationId = "dev.cyrinux.notifclaw"
         minSdk = 29
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.1.3"
+        versionCode = 5
+        versionName = "0.1.4"
     }
 
     // Release signing from the environment; otherwise the debug key, so it installs as-is.
@@ -50,4 +50,6 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    // Real org.json for JVM tests; the android.jar stub only returns defaults.
+    testImplementation("org.json:json:20240303")
 }

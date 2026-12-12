@@ -27,20 +27,25 @@ object Forwarder {
     private fun deliver(store: Store, config: Config, sessionId: String, message: String) {
         val url = Rules.webhookUrl(config.url, config.agent)
         var outcome = "not sent"
+        var reply = ""
         for ((attempt, delay) in BACKOFF_MS.withIndex()) {
             if (delay > 0) Thread.sleep(delay)
             val result = runCatching { post(url, config.token, sessionId, message) }
-            outcome = result.fold({ "HTTP $it" }, { "error: ${it.javaClass.simpleName}: ${it.message}" })
-            val code = result.getOrNull()
+            outcome = result.fold({ "HTTP ${it.code}" }, { "error: ${it.javaClass.simpleName}: ${it.message}" })
+            reply = result.getOrNull()?.let { Reply.summary(it.body) }.orEmpty()
+            val code = result.getOrNull()?.code
             if (code != null && code < 500 && code != 429) break
             Log.w(TAG, "attempt ${attempt + 1} to $sessionId failed: $outcome")
         }
-        if (outcome.startsWith("HTTP 2")) Log.i(TAG, "delivered to $sessionId: $outcome")
-        else Log.w(TAG, "gave up on $sessionId: $outcome")
-        store.setLastStatus("${now()} · $sessionId · $outcome")
+        if (outcome.startsWith("HTTP 2")) Log.i(TAG, "delivered to $sessionId: $outcome · reply: $reply")
+        else Log.w(TAG, "gave up on $sessionId: $outcome · $reply")
+        val suffix = if (reply.isBlank()) "" else "\n↳ $reply"
+        store.setLastStatus("${now()} · $sessionId · $outcome$suffix")
     }
 
-    private fun post(url: String, token: String, sessionId: String, message: String): Int {
+    private class Response(val code: Int, val body: String)
+
+    private fun post(url: String, token: String, sessionId: String, message: String): Response {
         val body = JSONObject().put("message", message).toString().toByteArray(Charsets.UTF_8)
         val conn = URL(url).openConnection() as HttpURLConnection
         try {
@@ -54,9 +59,12 @@ object Forwarder {
             conn.setRequestProperty("X-Session-Id", sessionId)
             conn.outputStream.use { it.write(body) }
             val code = conn.responseCode
-            // Drain so the connection can be reused; the agent's answer is not needed here.
-            runCatching { (if (code < 400) conn.inputStream else conn.errorStream)?.use { it.readBytes() } }
-            return code
+            // The agent's answer: shown in the status line and the log.
+            val text = runCatching {
+                (if (code < 400) conn.inputStream else conn.errorStream)
+                    ?.use { it.readBytes().toString(Charsets.UTF_8) }
+            }.getOrNull().orEmpty()
+            return Response(code, text)
         } finally {
             conn.disconnect()
         }
